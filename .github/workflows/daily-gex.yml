@@ -1,0 +1,59 @@
+name: Daily GEX levels
+
+on:
+  schedule:
+    - cron: "30 8 * * 1-5"
+      timezone: "America/New_York"   # 8:30 AM New York, weekdays
+  workflow_dispatch:                 # adds the "Run workflow" button
+
+permissions:
+  contents: write                    # lets the run save history to your fork
+
+jobs:
+  levels:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+
+      - name: Fix gamma flip (use the crossing nearest spot)
+        run: |
+          python - <<'PY'
+          p = "gamma_exposure.py"
+          s = open(p).read()
+          old = "    zero_gamma = zero_gamma[0]\n"
+          new = ('    if len(zero_gamma) == 0:\n'
+                 '        raise IndexError("no gamma flip")\n'
+                 '    zero_gamma = zero_gamma[np.argmin(np.abs(zero_gamma - spot_price))]\n')
+          assert s.count(old) == 1, "gamma_exposure.py changed, fix not applied"
+          open(p, "w").write(s.replace(old, new))
+          PY
+
+      - name: Calculate levels
+        run: |
+          set -o pipefail
+          python gex_multi.py | grep -v "GAMMA PROFILE CALC" | tee levels.txt
+          grep -q "Saved snapshot" levels.txt
+          grep -q "NQ (from" levels.txt
+
+      - name: Show levels on the run page
+        run: |
+          { echo '```'; cat levels.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gex-charts
+          path: |
+            charts/
+            levels.txt
+
+      - name: Save history
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -f gex_history.db summaries levels.txt
+          git commit -m "GEX levels $(date -u +%F)" || exit 0
+          git push
