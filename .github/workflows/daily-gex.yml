@@ -31,7 +31,19 @@ jobs:
           assert s.count(old) == 1, "gamma_exposure.py changed, fix not applied"
           open(p, "w").write(s.replace(old, new))
           PY
-
+      - name: Test CBOE access
+        run: |
+          python - <<'PY'
+          import requests
+          url = "https://cdn.cboe.com/api/global/delayed_quotes/options/QQQ.json"
+          agents = {
+              "default": None,
+              "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36",
+          }
+          for name, ua in agents.items():
+              r = requests.get(url, headers={"User-Agent": ua} if ua else {}, timeout=30)
+              print(name, r.status_code, r.text[:200])
+          PY
       - name: Calculate levels
         run: |
           set -o pipefail
